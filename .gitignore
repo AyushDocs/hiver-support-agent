@@ -11,6 +11,7 @@ data/processed/embedding_visualization.png
 # secrets & local env
 .env
 .env.*
+!.env.example
 
 # python
 __pycache__/
