@@ -33,9 +33,10 @@ python agent.py "my order never arrived" --author-id 172791877
 streamlit run demo.py                 # interactive UI at http://localhost:8501
 ```
 
-LLM judge (optional): set `OPENAI_API_KEY` (used by default, `gpt-4o-mini`).
-If no endpoint is reachable, the judge falls back to a deterministic
-keyword heuristic and records `llm_judge.mode` accordingly.
+LLM judge (optional): copy `.env.example` to `.env` and set `OPENAI_API_KEY`
+(used by default, `gpt-4o-mini`). The agent itself needs no API key. If no
+endpoint is reachable, the judge falls back to a deterministic keyword
+heuristic and records `llm_judge.mode` accordingly.
 
 **Live demo:** [hiver-support-agent.streamlit.app](https://hiver-support-agent.streamlit.app/)
 
@@ -415,6 +416,16 @@ matters less than the numbers being honest **right now**.
 
 ---
 
+## How the agent responds
+
+- **Classify** intent (TF-IDF char n-gram + logistic regression by default; `--engine w2v` for the word2vec baseline).
+- **Retrieve** the nearest historical `@AmazonHelp` threads (word2vec index) and keep only threads with a real brand reply.
+- **Compose** a send-ready draft from an intent-aware template, grounded by reusing a real support link from the retrieved evidence (no invented links, no leaked `@handles`). The nearest historical reply is kept as `draft_grounded_source` for transparency.
+- **Route** with a transparent rule: `auto` only for safe/routine cases *and* when a send-ready draft exists; otherwise `assist` with a stated reason (`insufficient_history`, `needs_judgment`, `low_prediction_confidence`, `draft_not_send_ready`, …).
+
+Run the smoke tests (no network / no raw corpus): `pytest -q tests/test_agent.py`.
+
+---
 ## Limitations
 
 * Auto-gold labels are provisional; all accuracy figures on them are upper
