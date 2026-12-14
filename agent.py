@@ -69,7 +69,15 @@ def sanitize_reply(reply):
 
 class Agent:
     def __init__(self, verbose=False, autoresume=True, engine='tfidf'):
+        import warnings
         import joblib
+        # models were pickled on sklearn 1.6.1; suppress noisy cross-version warning
+        warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
+        try:
+            from sklearn.exceptions import InconsistentVersionWarning
+            warnings.filterwarnings('ignore', category=InconsistentVersionWarning)
+        except Exception:
+            pass
         self.t0 = time.time()
         w2v = np.load(os.path.join(MODELS, 'w2v_vectors.npz'), allow_pickle=True)
         self.word2idx = {w: i for i, w in enumerate(w2v['words'])}
@@ -179,21 +187,21 @@ class Agent:
     def classify(self, raw_text, preprocess=True):
         text = clean_raw(raw_text) if preprocess else raw_text
         tokens = tokenize(text)
+        q = self.embed(tokens)  # reuse for retrieval regardless of engine
         if self.engine == 'tfidf':
             if not str(text).strip():
                 return {'intent': None, 'confidence': 0.0, 'tokens': tokens,
-                        'text': text, 'oov': True}
+                        'text': text, 'oov': True, 'embedding': None}
             x = self.tfidf.transform([str(text)])
             probs = self.clf.predict_proba(x)[0]
         else:
-            q = self.embed(tokens)
             if q is None:
                 return {'intent': None, 'confidence': 0.0, 'tokens': tokens,
-                        'text': text, 'oov': True}
+                        'text': text, 'oov': True, 'embedding': None}
             probs = self.clf.predict_proba(q.reshape(1, -1))[0]
         i = int(np.argmax(probs))
         return {'intent': self.le.classes_[i], 'confidence': float(probs[i]),
-                'tokens': tokens, 'text': text, 'oov': False}
+                'tokens': tokens, 'text': text, 'oov': False, 'embedding': q}
 
     # ---- step 2: draft from history --------------------------------------
     def retrieve(self, q, k=3):
@@ -225,11 +233,61 @@ class Agent:
                 return cand
         return None
 
+    def _compose_draft(self, intent, evidence):
+        """Compose a send-ready draft grounded in retrieved brand replies.
+
+        We prefer a short intent-aware template (consistent, no leaked handles)
+        and only reuse a concrete support link from the grounded evidence when
+        one exists. Falls back to the sanitized nearest historical reply.
+        """
+        if not evidence:
+            return None
+        grounded = sanitize_reply(evidence[0].get('brand_reply', ''))
+        # reuse an https link from grounded evidence if present (never invent)
+        link = None
+        for e in evidence:
+            m = re.search(r'https?://\S+', str(e.get('brand_reply', '')))
+            if m:
+                link = m.group(0).rstrip(').,')
+                break
+        templates = {
+            'appreciation': (
+                "You're very welcome! If you need help with anything else, we're here to assist."
+            ),
+            'order_status': (
+                "Sorry about the trouble with your order. Please share your order details via our official support channel "
+                "so we can look into this for you{link}."
+            ),
+            'refund_issue': (
+                "Sorry for the inconvenience. Please share your order details through our official support channel "
+                "and we'll review the refund/cancellation for you{link}."
+            ),
+            'app_issue': (
+                "Sorry about the trouble with the app. Please try updating/reinstalling and signing back in; "
+                "if it persists, share the device/app details via our official support channel{link}."
+            ),
+            'email_contact': (
+                "You can reach us through our official support channel here{link}. Please share the details there so we can assist you."
+            ),
+        }
+        tmpl = templates.get(intent)
+        if not tmpl:
+            return grounded or None
+        link_text = f": {link}" if link else ""
+        draft = tmpl.format(link=link_text).strip()
+        # safety: never return an empty/handle-leaking draft
+        draft = sanitize_reply(draft)
+        return draft or (grounded or None)
+
     def draft(self, raw_text, k=3):
         cls = self.classify(raw_text)
         if cls['oov']:
-            return {'draft': None, 'evidence': [], 'classify': cls}
-        q = self.embed(cls['tokens'])
+            return {'draft': None, 'draft_grounded': None, 'evidence': [], 'classify': cls}
+        q = cls.get('embedding')
+        if q is None:
+            q = self.embed(cls['tokens'])
+        if q is None:
+            return {'draft': None, 'draft_grounded': None, 'evidence': [], 'classify': cls}
         ranked = self.retrieve(q, k=k)
         evidence = []
         for rank, sim, tid, intent, rep_id in ranked:
@@ -241,8 +299,10 @@ class Agent:
                 'brand_reply_id': rep_id, 'brand_reply': raw_reply,
                 'brand_reply_sanitized': sanitize_reply(raw_reply),
             })
-        draft = sanitize_reply(evidence[0]['brand_reply']) if evidence else None
-        return {'draft': draft, 'evidence': evidence, 'classify': cls}
+        draft_grounded = sanitize_reply(evidence[0]['brand_reply']) if evidence else None
+        draft = self._compose_draft(cls.get('intent'), evidence) if evidence else None
+        return {'draft': draft, 'draft_grounded': draft_grounded,
+                'evidence': evidence, 'classify': cls}
 
     # ---- step 3: route ----------------------------------------------------
     def route(self, cls, author_id=None, draft=None):
@@ -310,6 +370,7 @@ def main():
         'route': res['route'],
         'route_reason': res['route_reason'],
         'draft': res['draft'],
+        'draft_grounded_source': res.get('draft_grounded'),
         'evidence': res['evidence'],
     }, ensure_ascii=False, indent=2))
 

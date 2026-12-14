@@ -73,7 +73,10 @@ if go:
     st.divider()
     st.subheader(f'Draft reply ({res["route_reason"]})')
     if res['draft']:
-        st.info(sanitize_reply(res['draft']))
+        st.info(res['draft'])
+        if res.get('draft_grounded') and res['draft_grounded'] != res['draft']:
+            with st.expander('Grounded source (nearest historical reply)'):
+                st.caption(res['draft_grounded'])
     else:
         st.warning('No send-ready draft — escalate to a human agent.')
 
@@ -93,10 +96,10 @@ if go:
     st.code(res['route_reason'])
 
     with st.expander('Show raw JSON'):
-        import json as _json
         st.json({'intent': res['pred_intent'],
                  'confidence': res['pred_confidence'],
                  'route': res['route'],
                  'route_reason': res['route_reason'],
-                 'draft': sanitize_reply(res['draft']),
+                 'draft': res.get('draft'),
+                 'draft_grounded_source': res.get('draft_grounded'),
                  'evidence': res['evidence']})
