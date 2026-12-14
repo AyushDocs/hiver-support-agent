@@ -15,6 +15,7 @@ data/processed/embedding_visualization.png
 
 # python
 __pycache__/
+.pytest_cache
 *.py[cod]
 .venv/
 *.egg-info/
