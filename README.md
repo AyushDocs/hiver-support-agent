@@ -1,4 +1,4 @@
-# Hiver AI Support Agent — `@AmazonHelp`
+# Hiver AI Support Agent - `@AmazonHelp`
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-ff4b4b?logo=streamlit)](https://hiver-support-agent.streamlit.app/)
 [![GitHub](https://img.shields.io/badge/GitHub-AyushDocs%2Fhiver--support--agent-181717?logo=github)](https://github.com/AyushDocs/hiver-support-agent)
@@ -8,7 +8,7 @@
 An end-to-end customer-support agent for AmazonHelp tweets. Given a customer message, it:
 
 1. **Classifies the intent** (order status, refund, app issue, email/contact, appreciation).
-2. **Drafts a reply grounded in history** — retrieves similar past AmazonHelp threads and composes a send-ready, intent-aware response (reusing a real support link from evidence; no invented links, no leaked `@handles`).
+2. **Drafts a reply grounded in history** - retrieves similar past AmazonHelp threads and composes a send-ready, intent-aware response (reusing a real support link from evidence; no invented links, no leaked `@handles`).
 3. **Decides whether to auto-handle or escalate** to a human, with a stated reason.
 
 No LLM is required for inference. The runtime is retrieval + a trained classifier + a transparent routing rule. (An optional LLM judge is used only for offline evaluation.)
@@ -107,7 +107,7 @@ TF-IDF is the default engine (`--engine w2v` reproduces the word2vec baseline).
 
 **Read the numbers in context (important):**
 - The N=200 "golden" labels are *auto-derived from the pipeline*, so accuracy against them is an **upper bound** (partly circular). They are useful for regression, not as proof of real-world accuracy.
-- The only independent ground truth is the **N=50 human-labeled** subset (`golden_hand.csv`). On it the agent scores **0.58 intent accuracy (95% bootstrap CI 0.44–0.70, n=50) vs 0.28 majority-intent baseline**, and **0.46 routing accuracy (CI 0.32–0.60)** vs a 0.88 always-assist baseline. Silver-vs-human intent agreement is only 0.52, which shows the auto-labels are noisy — which is exactly why the human set is reported separately.
+- The only independent ground truth is the **N=50 human-labeled** subset (`golden_hand.csv`). On it the agent scores **0.58 intent accuracy (95% bootstrap CI 0.44–0.70, n=50) vs 0.28 majority-intent baseline**, and **0.46 routing accuracy (CI 0.32–0.60)** vs a 0.88 always-assist baseline. Silver-vs-human intent agreement is only 0.52, which shows the auto-labels are noisy - which is exactly why the human set is reported separately.
 - Routing is intentionally conservative (safety over auto-rate); the "always assist" baseline wins on routing accuracy because humans marked 88% assist, while the agent auto-handles only the safe/routine cases.
 - Retrieval is grounded in real brand replies, but mean cosine similarity is inflated (~0.995) by the mean-pooled space, so similarity should not be read as "relevance certified".
 - Drafts are composed from intent-aware templates grounded in retrieved evidence (real support link reused, no invented links/handles). This fixes the earlier "contradictory/broken historical reply" failure mode; draft *quality* can still improve with a richer per-intent composer.
@@ -142,7 +142,7 @@ The raw `twcs.csv` (~516 MB) is **not** committed. All derived artifacts the age
 To reproduce the pipeline end-to-end (runs in minutes except step 1):
 
 ```bash
-# 1) (slow, hours) preprocessing — requires data/raw/twcs.csv from Kaggle
+# 1) (slow, hours) preprocessing - requires data/raw/twcs.csv from Kaggle
 #    open and run notebooks/01_preprocessing.ipynb
 
 # 2) intent discovery            -> notebooks/02_intent_discovery.ipynb

@@ -1,16 +1,6 @@
-#!/usr/bin/env python3
-"""Streamlit demo for the Hiver support agent.
-
-Run:
-    .venv/bin/pip install streamlit
-    .venv/bin/streamlit run demo.py
-"""
 import sys
-
 import streamlit as st
-
 sys.path.insert(0, '.')
-
 from agent import Agent, sanitize_reply
 
 
@@ -21,7 +11,7 @@ def load_agent(engine):
 
 st.set_page_config(page_title='Hiver Support Agent', page_icon='💬', layout='wide')
 
-st.title('Hiver Support Agent — @AmazonHelp')
+st.title('Hiver Support Agent - @AmazonHelp')
 st.caption(
     'Intent classification → history-grounded draft → auto-route or escalate to a human. '
     'No LLM required for inference; everything is retrieval + trained embeddings + a transparent rule.'
@@ -78,7 +68,7 @@ if go:
             with st.expander('Grounded source (nearest historical reply)'):
                 st.caption(res['draft_grounded'])
     else:
-        st.warning('No send-ready draft — escalate to a human agent.')
+        st.warning('No send-ready draft - escalate to a human agent.')
 
     if res['evidence']:
         st.subheader('Retrieval evidence')

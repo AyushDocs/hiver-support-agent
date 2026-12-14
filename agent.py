@@ -3,11 +3,11 @@
 
 End-to-end agent that, given a raw customer tweet, produces:
 
-  1. intent          — classifier trained in notebook 03 (word2vec + logistic reg)
-  2. draft           — a reply drafted from how AmazonHelp HISTORICALLY resolved
+  1. intent          - classifier trained in notebook 03 (word2vec + logistic reg)
+  2. draft           - a reply drafted from how AmazonHelp HISTORICALLY resolved
                        similar issues (nearest-neighbor retrieval over the
                        customer corpus, grounded in the brand's actual replies)
-  3. route           — auto-handle vs escalate to a human, with a stated reason
+  3. route           - auto-handle vs escalate to a human, with a stated reason
                        (rule set mirroring notebook 04)
 
 Usage:

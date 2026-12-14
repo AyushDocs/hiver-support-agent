@@ -1,4 +1,4 @@
-# raw corpus — download via Kaggle, do not commit
+# raw corpus - download via Kaggle, do not commit
 data/raw/
 
 # regenerable pipeline intermediates
