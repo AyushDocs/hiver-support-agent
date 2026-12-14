@@ -43,6 +43,19 @@ def test_respond_order_status(agent):
     for e in res["evidence"]:
         assert "@" not in e["brand_reply_sanitized"]
         assert "sim" in e and "brand_reply_sanitized" in e
+    # composed draft should be send-ready (no broken fragments)
+    assert res["draft"]
+    assert "(1/2)" not in res["draft"] and "(2/2)" not in res["draft"]
+
+
+def test_delivery_not_arrived_gets_relevant_draft(agent):
+    res = agent.respond("my package said out for delivery today but it never arrived")
+    assert res["pred_intent"] == "delivery_issue"
+    assert res["draft"]
+    low = res["draft"].lower()
+    # must not claim it was received when it wasn't
+    assert "glad you have received" not in low
+    assert "hasn't arrived" in low or "not arrived" in low or "share your order" in low
 
 
 def test_respond_appreciation_routes_auto(agent):

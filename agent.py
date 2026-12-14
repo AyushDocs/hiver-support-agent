@@ -32,8 +32,10 @@ CONF_LO = 0.30
 PREV_MIN = 0.02
 HIST_VOL_MIN = 3
 HIST_REPLY_MIN = 0.3
-AUTO_INTENTS = {'order_status', 'email_contact'}
+AUTO_INTENTS = {'order_status', 'email_contact', 'delivery_issue'}
 AUTO_REPLY_MIN = {'history_replied': 2, 'history_reply_rate': 0.7}
+# delivery is auto-routed only when we are confident it's a real delivery issue
+DELIVERY_AUTO_CONF_MIN = 0.75
 
 CAND_RAW = ['/kaggle/input/datasets/thoughtvector/customer-support-on-twitter/twcs/twcs.csv',
             '/kaggle/input/twcs/twcs.csv', '/kaggle/working/twcs.csv', RAW]
@@ -233,16 +235,59 @@ class Agent:
                 return cand
         return None
 
-    def _compose_draft(self, intent, evidence):
+    def _best_grounded_reply(self, evidence, intent=None, raw_text=""):
+        """Pick the safest grounded historical reply to reuse/expose.
+
+        Filters out broken fragments/contradictory replies and prefers evidence
+        whose intent matches the predicted intent.
+        """
+        bad_markers = ('(1/2)', '(2/2)', '2/2', '1/2')
+        text_l = (raw_text or '').lower()
+        not_arrived = any(w in text_l for w in [
+            'not arrived', "didn't arrive", 'didnt arrive', 'never arrived',
+            'not received', "didn't receive", 'didnt receive', 'never received',
+            'missing', 'late', 'delay', 'delayed', 'where is', "where's",
+            'not delivered', 'still waiting', "hasn't arrived", 'hasnt arrived'])
+        contradict = ('glad you have received', 'glad it was delivered',
+                      'happy to hear it was delivered', 'glad to hear it was delivered')
+
+        def ok(e, require_intent):
+            if require_intent and intent and e.get('intent') != intent:
+                return None
+            text = sanitize_reply(e.get('brand_reply', ''))
+            if not text or len(text) < 20:
+                return None
+            low = text.lower()
+            if any(m in low for m in bad_markers):
+                return None
+            if low.count('http') > 0 and len(low.split()) < 8:
+                return None
+            if not_arrived and any(p in low for p in contradict):
+                return None
+            return text
+
+        for require_intent in (True, False):
+            for e in (evidence or []):
+                text = ok(e, require_intent=require_intent)
+                if text:
+                    return text
+        for e in (evidence or []):
+            text = sanitize_reply(e.get('brand_reply', ''))
+            if text:
+                return text
+        return None
+
+    def _compose_draft(self, intent, evidence, raw_text=""):
         """Compose a send-ready draft grounded in retrieved brand replies.
 
-        We prefer a short intent-aware template (consistent, no leaked handles)
-        and only reuse a concrete support link from the grounded evidence when
-        one exists. Falls back to the sanitized nearest historical reply.
+        Uses an intent-aware template (consistent, no leaked handles) and only
+        reuses a real support link found in grounded evidence. For delivery
+        issues we pick a template that matches the situation (not delivered vs
+        delivered/confirm). Falls back to a safe grounded historical reply.
         """
         if not evidence:
             return None
-        grounded = sanitize_reply(evidence[0].get('brand_reply', ''))
+        grounded = self._best_grounded_reply(evidence, intent=intent)
         # reuse an https link from grounded evidence if present (never invent)
         link = None
         for e in evidence:
@@ -250,17 +295,36 @@ class Agent:
             if m:
                 link = m.group(0).rstrip(').,')
                 break
+        text = (raw_text or '').lower()
+        not_arrived = any(w in text for w in [
+            'not arrived', "didn't arrive", 'didnt arrive', 'never arrived',
+            'not received', "didn't receive", 'didnt receive', 'never received',
+            'missing', 'late', 'delay', 'delayed', 'where is', "where's",
+            'not delivered', 'still waiting', 'hasn\'t arrived', 'hasnt arrived'])
+        delivered = any(w in text for w in ['delivered but', 'marked delivered', 'says delivered'])
+
+        wants_refund = any(w in text for w in ['refund', 'cancel', 'cancelled', 'canceled', 'return', 'money back', 'charge'])
         templates = {
             'appreciation': (
                 "You're very welcome! If you need help with anything else, we're here to assist."
             ),
             'order_status': (
+                "Sorry for the inconvenience. Please share your order details through our official support channel "
+                "and we'll review the cancellation/refund for you{link}."
+                if wants_refund else
                 "Sorry about the trouble with your order. Please share your order details via our official support channel "
                 "so we can look into this for you{link}."
             ),
             'refund_issue': (
                 "Sorry for the inconvenience. Please share your order details through our official support channel "
                 "and we'll review the refund/cancellation for you{link}."
+            ),
+            'delivery_issue': (
+                "Sorry to hear your package hasn't arrived yet. Please share your order/tracking details via our official support channel "
+                "so we can look into this for you{link}."
+                if (not_arrived or not delivered) else
+                "Thanks for letting us know. Please share your order/tracking details via our official support channel "
+                "so we can check the delivery status for you{link}."
             ),
             'app_issue': (
                 "Sorry about the trouble with the app. Please try updating/reinstalling and signing back in; "
@@ -269,13 +333,22 @@ class Agent:
             'email_contact': (
                 "You can reach us through our official support channel here{link}. Please share the details there so we can assist you."
             ),
+            'customer_service': (
+                "Sorry about the trouble. Please share the details via our official support channel "
+                "so we can assist you further{link}."
+            ),
         }
         tmpl = templates.get(intent)
         if not tmpl:
+            # only reuse grounded reply if it's not a contradictory/broken one
+            if grounded:
+                lowg = grounded.lower()
+                if not_arrived and any(p in lowg for p in ['glad you have received', 'glad it was delivered', 'happy to hear it was delivered']):
+                    return "Sorry about the trouble. Please share the details via our official support channel so we can assist you further{link}.".format(
+                        link=(f": {link}" if link else ""))
             return grounded or None
         link_text = f": {link}" if link else ""
         draft = tmpl.format(link=link_text).strip()
-        # safety: never return an empty/handle-leaking draft
         draft = sanitize_reply(draft)
         return draft or (grounded or None)
 
@@ -299,8 +372,8 @@ class Agent:
                 'brand_reply_id': rep_id, 'brand_reply': raw_reply,
                 'brand_reply_sanitized': sanitize_reply(raw_reply),
             })
-        draft_grounded = sanitize_reply(evidence[0]['brand_reply']) if evidence else None
-        draft = self._compose_draft(cls.get('intent'), evidence) if evidence else None
+        draft_grounded = self._best_grounded_reply(evidence, intent=cls.get('intent'), raw_text=raw_text) if evidence else None
+        draft = self._compose_draft(cls.get('intent'), evidence, raw_text=raw_text) if evidence else None
         return {'draft': draft, 'draft_grounded': draft_grounded,
                 'evidence': evidence, 'classify': cls}
 
@@ -322,7 +395,11 @@ class Agent:
             if not h['history_sufficient']:
                 return 'assist', 'insufficient_history'
         if intent in AUTO_INTENTS:
-            route, reason = 'auto', 'routine_intent_history'
+            # delivery is only auto when confidence is solid (ambiguous cases need judgment)
+            if intent == 'delivery_issue' and conf < DELIVERY_AUTO_CONF_MIN:
+                route, reason = 'assist', 'needs_judgment'
+            else:
+                route, reason = 'auto', 'routine_intent_history'
         elif author_id is not None and author_id in self.author_hist:
             h = self.author_hist[author_id]
             if (h['history_replied'] >= AUTO_REPLY_MIN['history_replied'] and
